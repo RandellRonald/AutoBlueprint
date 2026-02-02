@@ -1,0 +1,19 @@
+# Dimensions in Millimeters
+WALL_THICKNESS = 200
+CORRIDOR_WIDTH = 1000
+GRID_SIZE = 300
+
+# Minimum Area in Square Meters
+MIN_AREA_BEDROOM = 10.0
+MIN_AREA_KITCHEN = 6.0
+MIN_AREA_TOILET = 3.0
+MIN_AREA_LIVING = 12.0
+
+# Default Dimensions (mm) - fallback if not solved
+DEFAULT_ROOM_WIDTH = 3000
+DEFAULT_ROOM_DEPTH = 3000
+
+# Setbacks (mm)
+SETBACK_FRONT = 3000
+SETBACK_REAR = 1500
+SETBACK_SIDE = 1200
