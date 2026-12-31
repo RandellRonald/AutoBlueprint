@@ -1,0 +1,20 @@
+# Exact Python 3.12 / Linux versions from a tested and audited resolution.
+# Install with: python -m pip install -r backend/requirements.txt -c backend/constraints.txt
+# Update intentionally, repeat pip-audit and run all CI checks after changes.
+annotated-doc==0.0.7
+annotated-types==0.9.0
+anyio==4.17.0
+click==8.5.1
+fastapi==0.170.8
+h11==0.16.0
+idna==3.22
+numpy==2.6.0
+opentelemetry-api==1.46.2
+pydantic==2.14.4
+pydantic-core==2.50.5
+python-multipart==0.0.37
+shapely==2.2.0
+starlette==1.11.2
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+uvicorn==0.58.0
