@@ -218,7 +218,7 @@ Audit the exact Python package set with the standalone `pip-audit` tool:
 pip-audit -r backend/constraints.txt --no-deps
 ```
 
-The UI is served as compiled static assets in the production image; Vite's development server and Node.js are not installed in that image. The remaining Vite/esbuild advisory remediation requires a separately tested Vite major upgrade. Do not use a forced package upgrade or expose the development server as a workaround.
+The UI is served as compiled static assets in the production image; Vite's development server and Node.js are not installed in that image. The previous Vite and esbuild advisories were addressed by the tested security-supported Vite 6.4.6 release and esbuild 0.25.12 resolution ([Vite advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7), [esbuild advisory](https://github.com/advisories/GHSA-67mh-4wv8-2f99)). Continue auditing for new findings and keep the development server on loopback.
 
 ## Engineering Highlights
 
