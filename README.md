@@ -98,7 +98,8 @@ AutoBlueprint/
 │   ├── renderer/             # SVG and 3D geometry rendering
 │   ├── storage/models.py      # Pydantic request and response models
 │   ├── main.py                # FastAPI entry point
-│   └── requirements.txt
+│   ├── requirements.txt      # Direct dependencies and supported ranges
+│   └── constraints.txt       # Exact audited/tested Python 3.12 versions
 ├── frontend/
 │   ├── src/components/       # User controls and 2D/3D canvases
 │   ├── src/services/api.js    # Calls the backend
@@ -118,7 +119,7 @@ AutoBlueprint/
 ## Technology Stack
 
 ### Backend
-- Python 3.10+
+- Python 3.12 (tested Linux runtime)
 - FastAPI
 - Shapely (geometry processing)
 - Deterministic, grid-based layout engine
@@ -146,7 +147,7 @@ Use Python 3.12 and Node.js 22 (the CI versions). From the repository root:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -r backend/requirements.txt
+python -m pip install -r backend/requirements.txt -c backend/constraints.txt
 python -m uvicorn backend.main:app --reload
 ```
 
@@ -160,7 +161,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite (normally `http://localhost:5173`). Its development proxy forwards generation requests to FastAPI.
+Open the URL printed by Vite (normally `http://localhost:5173`). Its development proxy forwards generation requests to FastAPI. Keep the development server on loopback; do not expose it to an untrusted network. Use the packaged production runtime for deployment.
 
 ## Run the packaged deployment with Docker
 
@@ -199,6 +200,25 @@ npm --prefix frontend run build
 ```
 
 The HTTP tests start a temporary loopback FastAPI server, test health and valid generation, then verify domain and schema validation errors. They stop the server automatically.
+
+## Dependency maintenance
+
+The frontend lockfile is installed with `npm ci`. The Python development setup, CI and runtime image use `backend/constraints.txt` alongside the direct requirements to keep the tested Python 3.12/Linux resolution reproducible. Refresh constraints and lockfiles deliberately, then run both dependency audits and the build, API and container checks.
+
+Run the npm audits from the project root:
+
+```bash
+npm --prefix frontend audit
+npm --prefix frontend audit --omit=dev
+```
+
+Audit the exact Python package set with the standalone `pip-audit` tool:
+
+```bash
+pip-audit -r backend/constraints.txt --no-deps
+```
+
+The UI is served as compiled static assets in the production image; Vite's development server and Node.js are not installed in that image. The remaining Vite/esbuild advisory remediation requires a separately tested Vite major upgrade. Do not use a forced package upgrade or expose the development server as a workaround.
 
 ## Engineering Highlights
 

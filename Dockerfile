@@ -19,8 +19,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY backend/requirements.txt ./backend/requirements.txt
-RUN python -m pip install --no-cache-dir -r backend/requirements.txt
+COPY backend/requirements.txt backend/constraints.txt ./backend/
+RUN python -m pip install --no-cache-dir -r backend/requirements.txt -c backend/constraints.txt \
+    && python -m pip check
 
 COPY backend ./backend
 COPY --from=frontend-build /frontend/dist ./frontend-dist
