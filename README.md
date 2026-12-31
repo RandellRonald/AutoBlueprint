@@ -1,11 +1,13 @@
 # AutoBlueprint  
 **Rule-Based Architectural Blueprint Generator (2D + 3D)**
 
+[![CI](https://github.com/RandellRonald/AutoBlueprint/actions/workflows/ci.yml/badge.svg)](https://github.com/RandellRonald/AutoBlueprint/actions/workflows/ci.yml)
+
 AutoBlueprint is a **backend-driven architectural planning system** that generates realistic residential house blueprints using **deterministic rules**, not free-form AI guessing.
 
 This project is built to demonstrate **strong software engineering fundamentals**, including constraint-based logic, clean backend architecture, geometry handling, and safe frontend–backend separation.
 
-It is designed and implemented as a **production-grade system**, not a prototype.
+It is an engineering portfolio project under active development.
 
 ---
 
@@ -46,21 +48,20 @@ This project reflects **real engineering work**, not a tutorial build.
 - Prevents invalid layouts such as toilets opening into living spaces
 
 ### Post-Generation Editing
-- Move and resize rooms using mouse drag
-- Add rooms and partitions using controlled templates
-- Every edit is validated by the backend before applying
+- Apply controlled text constraints to regenerate layouts through the backend
+- Direct room dragging and dimension editing are planned, not yet implemented
 
 ### Export Support
 - SVG (primary blueprint format)
 - PDF and PNG
 - Geometry JSON
-- Optional 3D model export
+- 3D visualization (a separate model export is not yet implemented)
 
 ---
 
 ## System Architecture
 
-AutoBlueprint follows a **strict backend-authoritative architecture**.
+AutoBlueprint follows a **backend-authoritative architecture**: the React client sends its request to FastAPI's `POST /generate`, which validates the input, solves the layout and returns SVG plus geometry JSON.
 
 ### Key Principle
 > The frontend never decides layout logic.  
@@ -71,48 +72,25 @@ AutoBlueprint follows a **strict backend-authoritative architecture**.
 ## Folder Structure
 
 ```
-autoblueprint/
+AutoBlueprint/
+├── .github/workflows/ci.yml    # Backend and frontend quality checks
 ├── backend/
-│ ├── app/
-│ │ ├── api/
-│ │ │ ├── generate.py # Blueprint generation endpoint
-│ │ │ └── modify.py # Post-generation edit handling
-│ │ ├── engine/
-│ │ │ ├── validator.py # Input and feasibility validation
-│ │ │ ├── layout_solver.py # Deterministic layout algorithm
-│ │ │ ├── geometry.py # Shapely-based geometry operations
-│ │ │ ├── text_parser.py # Controlled instruction parsing
-│ │ │ └── edit_handler.py # Drag/edit validation logic
-│ │ ├── renderer/
-│ │ │ ├── svg_generator.py # SVG blueprint rendering
-│ │ │ └── mesh_generator.py # 3D mesh generation
-│ │ ├── storage/
-│ │ │ ├── models.py # Data models
-│ │ │ └── database.py # SQLite integration
-│ │ └── main.py # FastAPI entry point
-│ ├── tests/
-│ │ ├── test_solver.py
-│ │ ├── test_constraints.py
-│ │ └── test_api.py
-│ └── requirements.txt
-│
+│   ├── api/generate.py        # Blueprint-generation endpoint
+│   ├── engine/               # Validation, solver and constraints
+│   ├── renderer/             # SVG and 3D geometry rendering
+│   ├── storage/models.py      # Pydantic request and response models
+│   ├── main.py                # FastAPI entry point
+│   └── requirements.txt
 ├── frontend/
-│ ├── src/
-│ │ ├── components/
-│ │ │ ├── LeftPanel/ # Input controls
-│ │ │ ├── CenterPanel/ # SVG / 3D canvas
-│ │ │ └── RightPanel/ # Modifiers and status
-│ │ ├── pages/
-│ │ │ └── Builder.jsx
-│ │ ├── services/
-│ │ │ └── api.js # Backend communication
-│ │ ├── styles/
-│ │ │ ├── globals.css
-│ │ │ └── layout.css
-│ │ └── App.jsx
-│ ├── index.html
-│ └── package.json
-│
+│   ├── src/components/       # User controls and 2D/3D canvases
+│   ├── src/services/api.js    # Calls the backend
+│   ├── src/App.jsx
+│   ├── package-lock.json
+│   └── package.json
+├── tests/test_api_smoke.py    # Live HTTP smoke tests
+├── verify_logic.py           # Layout regression check
+├── verify_logic_v2.py        # Circulation regression check
+├── verify_input_extension.py # Extended model regression check
 └── README.md
 ```
 
@@ -124,7 +102,6 @@ autoblueprint/
 - Python 3.10+
 - FastAPI
 - Shapely (geometry processing)
-- SQLite
 - Deterministic, grid-based layout engine
 
 ### Frontend
@@ -134,6 +111,53 @@ autoblueprint/
 - Three.js for 3D visualization
 
 ---
+
+## Run locally
+
+The repository currently contains previously checked-in dependency directories. The new ignore rules prevent adding new local build artifacts but do not remove files already tracked. For a clean checkout that avoids downloading the vendored dependencies:
+
+```bash
+git clone --filter=blob:none --sparse https://github.com/RandellRonald/AutoBlueprint.git
+cd AutoBlueprint
+git sparse-checkout set --no-cone '/README.md' '/backend/' '!/backend/**/__pycache__/' '/frontend/src/' '/frontend/index.html' '/frontend/package.json' '/frontend/package-lock.json' '/frontend/vite.config.js' '/tests/' '/verify_*.py' '/screenshots/'
+```
+
+Use Python 3.12 and Node.js 22 (the CI versions). From the repository root:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+python -m uvicorn backend.main:app --reload
+```
+
+The API is available at `http://127.0.0.1:8000`; interactive API docs are at `http://127.0.0.1:8000/docs`.
+
+In a second terminal, from the root:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the URL printed by Vite (normally `http://localhost:5173`). Its development proxy forwards generation requests to FastAPI.
+
+## Automated checks
+
+GitHub Actions runs a clean frontend production build plus layout and live API checks on pull requests and pushes to `main`. The workflow uses fresh dependencies, separate jobs, narrow read-only repository permissions, and no deployment credentials. It does not deploy the application.
+
+To run the same checks locally (activate the Python environment first):
+
+```bash
+python verify_logic.py
+python verify_logic_v2.py
+python verify_input_extension.py
+python -m unittest discover -s tests -v
+npm --prefix frontend run build
+```
+
+The HTTP tests start a temporary loopback FastAPI server, test health and valid generation, then verify domain and schema validation errors. They stop the server automatically.
 
 ## Engineering Highlights
 
@@ -176,11 +200,11 @@ Active development.
 Core systems implemented:
 - Layout generation
 - Circulation and door logic
-- Post-generation editing
-- Export pipeline
+- Constraint-based regeneration
+- SVG, PNG, PDF-print and geometry JSON export
 - Validation and error handling
 
-All new features are added without breaking existing logic.
+The CI checks provide regression coverage; they do not constitute architectural or structural safety certification.
 
 ---
 
