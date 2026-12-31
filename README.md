@@ -185,6 +185,10 @@ With the container running, execute the packaged-app HTTP checks:
 python scripts/smoke_packaged_app.py http://127.0.0.1:8000
 ```
 
+### AWS infrastructure lab (prepared, not deployed)
+
+The private-access [AWS demo runbook](docs/aws-demo.md) covers AutoBlueprint on EC2 with Terraform, VPC/IAM/Security Group, ECR, opt-in GitHub OIDC deployment, CloudWatch logs and alarms, SSM port forwarding, immutable-digest rollback, security and cost estimates. The [infrastructure configuration](infra/aws/) includes Terraform mock-provider and deployment-script tests. AWS provisioning and deployment remain intentionally unexecuted until account-owner approval.
+
 ## Automated checks
 
 GitHub Actions runs a clean frontend production build, layout and live API checks, plus an actual Docker build and packaged-app HTTP smoke test on pull requests and pushes to `main`. The workflow uses fresh dependencies, separate jobs, narrow read-only repository permissions, and no deployment credentials. The container check runs with a read-only root filesystem, all Linux capabilities dropped, and an explicit non-root UID. It does not deploy the application.
