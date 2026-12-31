@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+# The pinned Amazon Linux 2023 standard AMI provides AWS CLI v2 and SSM Agent.
+# Use its supported package manager for Docker.
+dnf install -y docker
+command -v aws >/dev/null
+command -v curl >/dev/null
+command -v flock >/dev/null
+systemctl enable --now docker
+
+install -d -m 0750 /etc/autoblueprint /var/lib/autoblueprint
+printf '%s' '${config_b64}' | base64 -d > /etc/autoblueprint/deploy.env
+chmod 0600 /etc/autoblueprint/deploy.env
+printf '%s' '${deploy_script_b64}' | base64 -d > /usr/local/sbin/autoblueprint-deploy
+chmod 0750 /usr/local/sbin/autoblueprint-deploy
+
+systemctl enable --now amazon-ssm-agent

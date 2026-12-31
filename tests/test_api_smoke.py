@@ -95,6 +95,26 @@ class ApiSmokeTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(response, {"status": "ok"})
 
+    def test_dev_cors(self):
+        for origin, expected_status, expected_origin in (
+            ("http://localhost:5173", 200, "http://localhost:5173"),
+            ("http://127.0.0.1:5173", 200, "http://127.0.0.1:5173"),
+            ("https://untrusted.example", 400, None),
+        ):
+            request = Request(self.base_url + "/generate", method="OPTIONS", headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Content-Type",
+            })
+            try:
+                response = urlopen(request, timeout=5)
+            except HTTPError as exc:
+                response = exc
+            with response:
+                self.assertEqual(response.status, expected_status)
+                self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), expected_origin)
+                self.assertIsNone(response.headers.get("Access-Control-Allow-Credentials"))
+
     def test_invalid_static_config_fails_at_startup(self):
         # A broken deployment must not report healthy with no frontend build.
         with tempfile.TemporaryDirectory() as missing_frontend:

@@ -46,6 +46,20 @@ def run(base_url):
     status, _, body = request("/healthz")
     assert status == 200 and json.loads(body) == {"status": "ok"}
     print("Health endpoint: OK")
+    for origin in ("https://untrusted.example", "http://localhost:5173"):
+        with urlopen(Request(base_url + "/healthz", headers={"Origin": origin}), timeout=15) as response:
+            assert response.headers.get("Access-Control-Allow-Origin") is None
+            assert response.headers.get("Access-Control-Allow-Credentials") is None
+        try:
+            urlopen(Request(base_url + "/generate", method="OPTIONS", headers={
+                "Origin": origin, "Access-Control-Request-Method": "POST",
+            }), timeout=15)
+        except HTTPError as error:
+            assert error.code in (404, 405), error.code
+            assert error.headers.get("Access-Control-Allow-Origin") is None
+        else:
+            raise AssertionError("Packaged API unexpectedly permits cross-origin preflight")
+    print("Cross-origin access not granted in packaged mode: OK")
 
     payload = {
         "plot": {"width": 15, "length": 20},

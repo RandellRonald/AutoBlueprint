@@ -9,13 +9,18 @@ from backend.api import generate
 
 app = FastAPI(title="AutoBlueprint API")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+frontend_directory = os.environ.get("AUTOBLUEPRINT_FRONTEND_DIR")
+# Production serves the compiled UI on the API origin and needs no CORS.
+# Development uses Vite's loopback proxy; direct requests can come only from
+# the standard local Vite origins, not arbitrary websites.
+if not frontend_directory:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type"],
+    )
 
 app.include_router(generate.router)
 
@@ -28,7 +33,6 @@ def health_check():
 # The development server keeps its existing JSON root response. A packaged
 # deployment can opt in to serving the compiled frontend on the same origin.
 # Register the static mount after API and health routes so they remain reachable.
-frontend_directory = os.environ.get("AUTOBLUEPRINT_FRONTEND_DIR")
 if frontend_directory:
     frontend_path = Path(frontend_directory).resolve()
     if not (frontend_path / "index.html").is_file():

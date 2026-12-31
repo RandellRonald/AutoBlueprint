@@ -1,0 +1,148 @@
+name: AWS demo deploy (opt-in)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type DEPLOY_DEMO to confirm deployment to already-provisioned AWS demo resources
+        required: true
+        type: string
+      existing_digest:
+        description: Optional sha256 digest already in demo ECR; use this for explicit rollback. Leave blank to build.
+        required: false
+        type: string
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: autoblueprint-aws-demo
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_DEMO'
+    environment: aws-demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DEPLOY_ENABLED: ${{ vars.AWS_DEMO_DEPLOY_ENABLED }}
+      EXPECTED_ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+      ECR_REPOSITORY: ${{ vars.AWS_ECR_REPOSITORY }}
+      INSTANCE_ID: ${{ secrets.AWS_INSTANCE_ID }}
+      SSM_DOCUMENT: ${{ vars.AWS_DEPLOY_DOCUMENT }}
+      EXISTING_DIGEST: ${{ inputs.existing_digest }}
+    steps:
+      - name: Enforce deployment safety gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_ENABLED" == true ]] || { echo 'AWS demo deployments are disabled.' >&2; exit 1; }
+          [[ "$EXPECTED_ACCOUNT" =~ ^[0-9]{12}$ ]]
+          [[ "$AWS_REGION" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]]
+          [[ "$AWS_DEPLOY_ROLE_ARN" == "arn:aws:iam::$EXPECTED_ACCOUNT:role/autoblueprint-demo-github-deploy" ]]
+          [[ "$ECR_REPOSITORY" == autoblueprint-demo ]]
+          [[ "$INSTANCE_ID" =~ ^i-[0-9a-f]{8,17}$ ]]
+          [[ "$SSM_DOCUMENT" == autoblueprint-demo-deploy-digest ]]
+          [[ -z "$EXISTING_DIGEST" || "$EXISTING_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+      - name: Check out deployment source
+        if: inputs.existing_digest == ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Dockerfile
+            /.dockerignore
+            /backend/
+            !/backend/**/__pycache__/
+            /frontend/src/
+            /frontend/index.html
+            /frontend/package.json
+            /frontend/package-lock.json
+            /frontend/vite.config.js
+            /scripts/smoke_packaged_app.py
+      - name: Build and test exactly the image to publish
+        if: inputs.existing_digest == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --pull --platform linux/amd64 -t autoblueprint:release .
+          docker run --detach --name autoblueprint-release-smoke \
+            --read-only --tmpfs /tmp:rw,nosuid,noexec,size=16m \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --memory 640m --memory-swap 640m --cpus 0.75 --pids-limit 128 \
+            --user 10001:10001 --env PORT=8000 --publish 127.0.0.1:18000:8000 autoblueprint:release
+          trap 'docker logs autoblueprint-release-smoke || true; docker rm -f autoblueprint-release-smoke || true' EXIT
+          status=
+          for attempt in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' autoblueprint-release-smoke)
+            if [[ "$status" == healthy ]]; then break; fi
+            sleep 2
+          done
+          [[ "$status" == healthy ]]
+          python3 scripts/smoke_packaged_app.py http://127.0.0.1:18000
+      - name: Exchange OIDC token for short-lived AWS credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          role-session-name: GitHubActionsAutoBlueprintDemo
+          role-duration-seconds: 1800
+          mask-aws-account-id: true
+      - name: Publish immutable image or verify requested rollback digest
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$EXISTING_DIGEST" ]]; then
+            registry="$EXPECTED_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
+            tag="sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            image="$registry/$ECR_REPOSITORY:$tag"
+            trap 'docker logout "$registry" >/dev/null 2>&1 || true' EXIT
+            aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null
+            docker tag autoblueprint:release "$image"
+            docker push "$image" >/dev/null
+            digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageTag=$tag" --query 'imageDetails[0].imageDigest' --output text)
+          else
+            digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageDigest=$EXISTING_DIGEST" --query 'imageDetails[0].imageDigest' --output text)
+            [[ "$digest" == "$EXISTING_DIGEST" ]]
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Selected immutable image digest: `%s`\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Deploy only the approved digest over Systems Manager
+        env:
+          DEPLOY_DIGEST: ${{ steps.image.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          parameters=$(jq -cn --arg digest "$DEPLOY_DIGEST" '{ImageDigest:[$digest]}')
+          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name "$SSM_DOCUMENT" --parameters "$parameters" \
+            --timeout-seconds 600 --query 'Command.CommandId' --output text)
+          echo "SSM deployment command accepted."
+          for attempt in $(seq 1 72); do
+            status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || true)
+            case "$status" in
+              Success)
+                printf 'Demo deployment health check passed.\n' >> "$GITHUB_STEP_SUMMARY"
+                exit 0 ;;
+              Pending|InProgress|Delayed|'') sleep 10 ;;
+              *)
+                echo "Deployment reported $status; inspect rollback outcome." >&2
+                exit 1 ;;
+            esac
+          done
+          echo 'No terminal SSM result observed; inspect the command and container before retrying.' >&2
+          exit 1
