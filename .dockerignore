@@ -1,0 +1,28 @@
+# Only frontend build source and backend code are needed.
+*
+!Dockerfile
+!.dockerignore
+!backend/
+!backend/**
+!frontend/
+!frontend/src/
+!frontend/src/**
+!frontend/index.html
+!frontend/vite.config.js
+!frontend/package.json
+!frontend/package-lock.json
+
+# Do not send local dependency caches, bytecode or local secrets.
+**/node_modules/
+**/venv/
+**/.venv/
+**/dist/
+**/__pycache__/
+**/*.py[cod]
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.db
+**/*.sqlite
+**/*.sqlite3

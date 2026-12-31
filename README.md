@@ -69,11 +69,29 @@ AutoBlueprint follows a **backend-authoritative architecture**: the React client
 
 ---
 
+## Deployment architecture
+
+The same-origin production mode packages React and FastAPI in one non-root container. It needs no database credentials, reverse-proxy configuration or separate frontend hosting.
+
+```mermaid
+flowchart LR
+    Browser -->|GET / and assets| UI["Compiled React frontend"]
+    Browser -->|POST /generate| API["FastAPI"]
+    Health["Container probe"] -->|GET /healthz| API
+
+    subgraph Image["One deployment container"]
+        UI
+        API --> Engine["Layout engine and SVG renderer"]
+    end
+```
+
 ## Folder Structure
 
 ```
 AutoBlueprint/
-├── .github/workflows/ci.yml    # Backend and frontend quality checks
+├── .github/workflows/ci.yml    # Backend, frontend and container checks
+├── Dockerfile                  # Multi-stage, non-root runtime image
+├── .dockerignore               # Source-only build context
 ├── backend/
 │   ├── api/generate.py        # Blueprint-generation endpoint
 │   ├── engine/               # Validation, solver and constraints
@@ -88,6 +106,7 @@ AutoBlueprint/
 │   ├── package-lock.json
 │   └── package.json
 ├── tests/test_api_smoke.py    # Live HTTP smoke tests
+├── scripts/smoke_packaged_app.py # Tests a built UI and API over HTTP
 ├── verify_logic.py           # Layout regression check
 ├── verify_logic_v2.py        # Circulation regression check
 ├── verify_input_extension.py # Extended model regression check
@@ -119,7 +138,7 @@ The repository currently contains previously checked-in dependency directories. 
 ```bash
 git clone --filter=blob:none --sparse https://github.com/RandellRonald/AutoBlueprint.git
 cd AutoBlueprint
-git sparse-checkout set --no-cone '/README.md' '/backend/' '!/backend/**/__pycache__/' '/frontend/src/' '/frontend/index.html' '/frontend/package.json' '/frontend/package-lock.json' '/frontend/vite.config.js' '/tests/' '/verify_*.py' '/screenshots/'
+git sparse-checkout set --no-cone '/README.md' '/Dockerfile' '/.dockerignore' '/scripts/' '/backend/' '!/backend/**/__pycache__/' '/frontend/src/' '/frontend/index.html' '/frontend/package.json' '/frontend/package-lock.json' '/frontend/vite.config.js' '/tests/' '/verify_*.py' '/screenshots/'
 ```
 
 Use Python 3.12 and Node.js 22 (the CI versions). From the repository root:
@@ -143,9 +162,31 @@ npm run dev
 
 Open the URL printed by Vite (normally `http://localhost:5173`). Its development proxy forwards generation requests to FastAPI.
 
+## Run the packaged deployment with Docker
+
+From the project root (Docker installed):
+
+```bash
+docker build -t autoblueprint:local .
+docker run --rm -p 127.0.0.1:8000:8000 --read-only --tmpfs /tmp \
+  --cap-drop ALL --security-opt no-new-privileges autoblueprint:local
+```
+
+Open `http://127.0.0.1:8000` to use the compiled UI. The browser uses the same origin for `POST /generate`; `/docs` remains available, and `GET /healthz` returns `{"status":"ok"}`. The image uses a non-root UID, does not require secrets, and includes a container health check.
+
+- `PORT` controls the container's listening port (default `8000`); map the matching port when running it.
+- `AUTOBLUEPRINT_FRONTEND_DIR` opts into serving a prebuilt frontend. It is set by the image and must contain `index.html`; leave it unset to keep the original API-only development mode.
+- For cloud deployment, use a managed HTTPS ingress in front of the configured container port. This repository provides a validated deployment image, not a live cloud service.
+
+With the container running, execute the packaged-app HTTP checks:
+
+```bash
+python scripts/smoke_packaged_app.py http://127.0.0.1:8000
+```
+
 ## Automated checks
 
-GitHub Actions runs a clean frontend production build plus layout and live API checks on pull requests and pushes to `main`. The workflow uses fresh dependencies, separate jobs, narrow read-only repository permissions, and no deployment credentials. It does not deploy the application.
+GitHub Actions runs a clean frontend production build, layout and live API checks, plus an actual Docker build and packaged-app HTTP smoke test on pull requests and pushes to `main`. The workflow uses fresh dependencies, separate jobs, narrow read-only repository permissions, and no deployment credentials. The container check runs with a read-only root filesystem, all Linux capabilities dropped, and an explicit non-root UID. It does not deploy the application.
 
 To run the same checks locally (activate the Python environment first):
 

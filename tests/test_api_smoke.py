@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -32,12 +33,15 @@ class ApiSmokeTests(unittest.TestCase):
         cls.base_url = f"http://127.0.0.1:{port}"
         cls.server_log = tempfile.TemporaryFile()
         cls.addClassCleanup(cls.server_log.close)
+        server_env = os.environ.copy()
+        server_env.pop("AUTOBLUEPRINT_FRONTEND_DIR", None)
         cls.server = subprocess.Popen(
             [
                 sys.executable, "-m", "uvicorn", "backend.main:app",
                 "--host", "127.0.0.1", "--port", str(port),
             ],
             cwd=ROOT,
+            env=server_env,
             stdout=cls.server_log,
             stderr=subprocess.STDOUT,
         )
@@ -85,6 +89,27 @@ class ApiSmokeTests(unittest.TestCase):
         status, response = self.request("/")
         self.assertEqual(status, 200)
         self.assertEqual(response, {"message": "AutoBlueprint Backend Online"})
+
+    def test_healthz(self):
+        status, response = self.request("/healthz")
+        self.assertEqual(status, 200)
+        self.assertEqual(response, {"status": "ok"})
+
+    def test_invalid_static_config_fails_at_startup(self):
+        # A broken deployment must not report healthy with no frontend build.
+        with tempfile.TemporaryDirectory() as missing_frontend:
+            env = os.environ.copy()
+            env["AUTOBLUEPRINT_FRONTEND_DIR"] = missing_frontend
+            result = subprocess.run(
+                [sys.executable, "-c", "import backend.main"],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must contain a built index.html", result.stderr)
 
     def test_generate_returns_svg_and_geometry(self):
         status, response = self.request("/generate", VALID_REQUEST)

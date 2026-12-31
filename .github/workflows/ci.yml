@@ -72,3 +72,44 @@ jobs:
         run: npm run build
       - name: Verify the production entry point
         run: test -s dist/index.html
+
+  container:
+    name: Build and smoke-test non-root deployment image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out container source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Dockerfile
+            /.dockerignore
+            /backend/
+            !/backend/**/__pycache__/
+            /frontend/src/
+            /frontend/index.html
+            /frontend/package.json
+            /frontend/package-lock.json
+            /frontend/vite.config.js
+            /scripts/smoke_packaged_app.py
+      - name: Build deployment image
+        run: docker build --pull -t autoblueprint:ci .
+      - name: Verify the running container and its health check
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name autoblueprint-smoke \
+            --read-only --tmpfs /tmp:rw,nosuid,noexec,size=16m \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --env PORT=8080 --publish 127.0.0.1:18000:8080 autoblueprint:ci
+          trap 'docker logs autoblueprint-smoke || true; docker rm -f autoblueprint-smoke || true' EXIT
+          for attempt in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' autoblueprint-smoke)
+            if [ "$status" = healthy ]; then break; fi
+            sleep 2
+          done
+          test "$status" = healthy
+          test "$(docker exec autoblueprint-smoke id -u)" = 10001
+          python3 scripts/smoke_packaged_app.py http://127.0.0.1:18000
